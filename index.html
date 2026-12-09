@@ -176,7 +176,7 @@ function pintar(d){
    +'<dt>Campo</dt><dd>'+(p.mapa?'<a href="'+esc(p.mapa)+'" target="_blank" rel="noopener">'+esc(p.campo)+'</a>':esc(p.campo))+'</dd>'
    +'<dt>Camiseta</dt><dd><span class="cam"><i></i>'+esc(p.camiseta)+'</span></dd></dl>'
    +(p.notas?'<p class="aviso">'+esc(p.notas)+'</p>':'')+'</div>'
-   +(d.cerrada?'<p class="cerrada-aviso" style="margin-top:18px">El plazo de confirmación está cerrado. Habla con el responsable.</p>':'')
+   +(d.cerrada?'<p class="cerrada-aviso" style="margin-top:18px">El plazo de confirmación está cerrado. Los jugadores sin respuesta figuran automáticamente como NO. Habla con el responsable.</p>':'')
    +'<div class="marcador" style="margin-top:'+(d.cerrada?'14':'18')+'px">'
    +'<div class="m-card m-si'+(filtroActual==='SI'?' activo-si':'')+'" id="card-si" onclick="filtrarEstado(\'SI\')"><b>'+r.si+'</b><span>van</span></div>'
    +'<div class="m-card m-no'+(filtroActual==='NO'?' activo-no':'')+'" id="card-no" onclick="filtrarEstado(\'NO\')"><b>'+r.no+'</b><span>no van</span></div>'
