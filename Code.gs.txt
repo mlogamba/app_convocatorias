@@ -96,6 +96,7 @@ function apiFunciones_() {
     nuevoPartido: nuevoPartido,
     cambiarEstadoPartido: cambiarEstadoPartido,
     eliminarPartido: eliminarPartido,
+    actualizarConvocatoriasCerradas: actualizarConvocatoriasCerradas,
     historial: historial,
     estadisticas: estadisticas,
     respuestasPartidoHistorial: respuestasPartidoHistorial,
@@ -178,6 +179,37 @@ function texto(v) {
   return v === null || v === undefined ? '' : String(v).trim();
 }
 
+function textoCierre_(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, husos(), 'yyyy-MM-dd HH:mm');
+  return texto(v);
+}
+
+function estaCerrada_(p) {
+  if (!p) return false;
+  const cierre = textoCierre_(p.Cierre);
+  if (!cierre) return false;
+  const norm = cierre.replace('T', ' ').slice(0, 16);
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(norm)) {
+    return ahora() > norm;
+  }
+  const ts = new Date(cierre.replace(' ', 'T')).getTime();
+  return !isNaN(ts) && (new Date().getTime() > ts);
+}
+
+function esPartidoCerrado_(p) {
+  if (!p) return false;
+  const estado = texto(p.Estado).toLowerCase();
+  const estadoPartido = (texto(p.EstadoPartido) || 'programado').toLowerCase();
+  if (estadoPartido === 'aplazado') return false;
+  if (estado === 'archivado') return true;
+  return estado === 'activo' && estaCerrada_(p);
+}
+
+function jugadorActivo_(j) {
+  const activoTexto = String(j.Activo).trim().toLowerCase();
+  return activoTexto !== 'no' && activoTexto !== 'false' && activoTexto !== '0';
+}
+
 /* -------------------------------------------------------------- lectura */
 
 function asegurarColumnasPartidos(h) {
@@ -238,14 +270,11 @@ function convocatoria() {
   const p = partidoActivo();
 
   const todos = filas(HOJA_J).map(function(j) {
-    const activoTexto = String(j.Activo).trim().toLowerCase();
-    const activo = activoTexto !== 'no' && activoTexto !== 'false' && activoTexto !== '0';
-
     return {
       id: texto(j.ID),
       nombre: texto(j.Nombre),
       dorsal: texto(j.Dorsal),
-      activo: activo
+      activo: jugadorActivo_(j)
     };
   });
 
@@ -263,18 +292,30 @@ function convocatoria() {
     });
   }
 
+  const cierre = p ? textoCierre_(p.Cierre) : '';
+  const cerrada = p ? estaCerrada_(p) : false;
+  const esAplazado = p ? ((texto(p.EstadoPartido) || 'programado').toLowerCase() === 'aplazado') : false;
+  const aplicarAutoNo = !!p && cerrada && !esAplazado;
+
   const conRespuesta = function(j) {
     const r = rs[j.id] || {};
+    const desc = texto(r.Desconvocado).toLowerCase() === 'si';
+    let est = texto(r.Estado) || 'PENDIENTE';
+    let nota = texto(r.Nota);
+    if (aplicarAutoNo && j.activo && !desc && est === 'PENDIENTE') {
+      est = 'NO';
+      if (!nota) nota = 'Sin respuesta';
+    }
 
     return {
       id: j.id,
       nombre: j.nombre,
       dorsal: j.dorsal,
       activo: j.activo,
-      estado: texto(r.Estado) || 'PENDIENTE',
-      nota: texto(r.Nota),
+      estado: est,
+      nota: nota,
       modificado: texto(r.Modificado),
-      desconvocado: texto(r.Desconvocado) === 'si'
+      desconvocado: desc
     };
   };
 
@@ -289,8 +330,6 @@ function convocatoria() {
     .sort(function(a, b) {
       return a.nombre.localeCompare(b.nombre, 'es');
     });
-
-  const cierre = p ? texto(p.Cierre) : '';
 
   return {
     hay: !!p,
@@ -311,8 +350,7 @@ function convocatoria() {
       estadoPartido: (texto(p.EstadoPartido) || 'programado').toLowerCase(),
       motivoAplazado: texto(p.MotivoAplazado)
     } : null,
-    cerrada: !!cierre &&
-      (new Date().getTime() > new Date(cierre.replace(' ', 'T')).getTime()),
+    cerrada: cerrada,
     jugadores: jugadores,
     jugadoresAdmin: jugadoresAdmin,
     calendario: CALENDARIO_OFICIAL,
@@ -365,9 +403,24 @@ function cambiarEstadoAdmin(clave, idJugador, estado, nota) {
   if (estado === 'PENDIENTE') {
     const c = convocatoria();
     const h = hoja(HOJA_R);
+    asegurarColumnasRespuestas(h);
     const v = h.getDataRange().getValues();
+    const cab = v[0].map(function(x) { return String(x).trim(); });
+    const colEst = cab.indexOf('Estado');
+    const colNota = cab.indexOf('Nota');
+    const colMod = cab.indexOf('Modificado');
+    const colDesc = cab.indexOf('Desconvocado');
     for (var i = v.length - 1; i >= 1; i--) {
-      if (texto(v[i][0]) === c.partido.id && texto(v[i][1]) === texto(idJugador)) h.deleteRow(i + 1);
+      if (texto(v[i][0]) === c.partido.id && texto(v[i][1]) === texto(idJugador)) {
+        const esDesc = colDesc !== -1 && texto(v[i][colDesc]).toLowerCase() === 'si';
+        if (esDesc) {
+          if (colEst !== -1) h.getRange(i + 1, colEst + 1).setValue('');
+          if (colNota !== -1) h.getRange(i + 1, colNota + 1).setValue('');
+          if (colMod !== -1) h.getRange(i + 1, colMod + 1).setValue(ahora());
+        } else {
+          h.deleteRow(i + 1);
+        }
+      }
     }
     return convocatoria();
   }
@@ -460,47 +513,165 @@ function guardarPartido(clave, datos) {
   throw new Error('Partido no encontrado.');
 }
 
-/** Archiva la convocatoria actual y abre una nueva (todos vuelven a PENDIENTE). */
-function nuevoPartido(clave, datos) {
-  comprobar(clave);
-  const h = hoja(HOJA_P);
-  asegurarColumnasPartidos(h);
-  const v = h.getDataRange().getValues();
-  const cab = v[0].map(function(c) { return String(c).trim(); });
-  const colEstado = cab.indexOf('Estado');
+/** Marca como NO ('Sin respuesta') a los jugadores activos sin respuesta en las convocatorias indicadas (sin tocar SI, NO ni Desconvocado). */
+function cerrarPendientesPartidos_(idPartidos) {
+  const ids = {};
+  (idPartidos || []).forEach(function(id) {
+    const s = texto(id);
+    if (s) ids[s] = true;
+  });
+  const listaIds = Object.keys(ids);
+  if (!listaIds.length) return { partidos: 0, creadas: 0, actualizadas: 0 };
 
-  var max = 0;
-  for (var i = 1; i < v.length; i++) {
-    max = Math.max(max, Number(v[i][0]) || 0);
-    if (colEstado !== -1 && texto(v[i][colEstado]) === 'activo') {
-      h.getRange(i + 1, colEstado + 1).setValue('archivado');
-    }
+  const activos = filas(HOJA_J).filter(jugadorActivo_);
+  const hR = hoja(HOJA_R);
+  if (!hR) return { partidos: listaIds.length, creadas: 0, actualizadas: 0 };
+  asegurarColumnasRespuestas(hR);
+
+  const vR = hR.getDataRange().getValues();
+  const cabR = vR[0].map(function(c) { return String(c).trim(); });
+  const colIdP = cabR.indexOf('IDPartido');
+  const colIdJ = cabR.indexOf('IDJugador');
+  const colEst = cabR.indexOf('Estado');
+  const colNota = cabR.indexOf('Nota');
+  const colMod = cabR.indexOf('Modificado');
+  const colDesc = cabR.indexOf('Desconvocado');
+
+  let ultimaFila = 1;
+  const mapR = {};
+  for (let i = 1; i < vR.length; i++) {
+    if (String(vR[i][0]).trim() !== '') ultimaFila = i + 1;
+    const idP = texto(vR[i][colIdP]);
+    const idJ = texto(vR[i][colIdJ]);
+    if (!ids[idP] || !idJ) continue;
+    mapR[idP + '::' + idJ] = {
+      fila: i + 1,
+      estado: colEst !== -1 ? texto(vR[i][colEst]) : '',
+      nota: colNota !== -1 ? texto(vR[i][colNota]) : '',
+      desconvocado: colDesc !== -1 && texto(vR[i][colDesc]).toLowerCase() === 'si'
+    };
   }
 
-  const mapeo = {
-    'ID': max + 1,
-    'Fecha': datos.fecha,
-    'HoraPartido': datos.hora,
-    'HoraLlegada': datos.llegada,
-    'Campo': datos.campo,
-    'Mapa': datos.mapa,
-    'Camiseta': datos.camiseta,
-    'Notas': datos.notas,
-    'Cierre': datos.cierre,
-    'Estado': 'activo',
-    'Jornada': datos.jornada !== undefined ? datos.jornada : '',
-    'Rival': datos.rival !== undefined ? datos.rival : '',
-    'Ubicacion': datos.ubicacion !== undefined ? datos.ubicacion : '',
-    'EstadoPartido': datos.estadoPartido || 'programado',
-    'MotivoAplazado': datos.motivoAplazado !== undefined ? datos.motivoAplazado : ''
-  };
+  const t = ahora();
+  const nuevasFilas = [];
+  let actualizadas = 0;
 
-  const nuevaFila = cab.map(function(col) {
-    return mapeo.hasOwnProperty(col) ? mapeo[col] : '';
+  listaIds.forEach(function(idP) {
+    activos.forEach(function(j) {
+      const idJ = texto(j.ID);
+      if (!idJ) return;
+      const ex = mapR[idP + '::' + idJ];
+      if (ex) {
+        if (ex.desconvocado) return;
+        if (ex.estado === 'SI' || ex.estado === 'NO') return;
+        if (colEst !== -1) hR.getRange(ex.fila, colEst + 1).setValue('NO');
+        if (colNota !== -1 && !ex.nota) hR.getRange(ex.fila, colNota + 1).setValue('Sin respuesta');
+        if (colMod !== -1) hR.getRange(ex.fila, colMod + 1).setValue(t);
+        actualizadas++;
+        return;
+      }
+      const filaNueva = cabR.map(function(col) {
+        if (col === 'IDPartido') return isNaN(Number(idP)) ? idP : Number(idP);
+        if (col === 'IDJugador') return isNaN(Number(idJ)) ? idJ : Number(idJ);
+        if (col === 'Estado') return 'NO';
+        if (col === 'Nota') return 'Sin respuesta';
+        if (col === 'Creado' || col === 'Modificado') return t;
+        return '';
+      });
+      nuevasFilas.push(filaNueva);
+    });
   });
 
-  h.appendRow(nuevaFila);
-  return convocatoria();
+  if (nuevasFilas.length > 0) {
+    hR.getRange(ultimaFila + 1, 1, nuevasFilas.length, cabR.length).setValues(nuevasFilas);
+  }
+  return {
+    partidos: listaIds.length,
+    creadas: nuevasFilas.length,
+    actualizadas: actualizadas
+  };
+}
+
+/** Archiva la convocatoria actual (guardando NO en pendientes) y abre una nueva. */
+function nuevoPartido(clave, datos) {
+  comprobar(clave);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const h = hoja(HOJA_P);
+    asegurarColumnasPartidos(h);
+    const v = h.getDataRange().getValues();
+    const cab = v[0].map(function(c) { return String(c).trim(); });
+    const colId = cab.indexOf('ID');
+    const colEstado = cab.indexOf('Estado');
+    const colEstadoP = cab.indexOf('EstadoPartido');
+    const idxId = colId !== -1 ? colId : 0;
+
+    var max = 0;
+    const idsArchivar = [];
+    for (var i = 1; i < v.length; i++) {
+      max = Math.max(max, Number(v[i][idxId]) || 0);
+      if (colEstado !== -1 && texto(v[i][colEstado]) === 'activo') {
+        const estP = colEstadoP !== -1 ? (texto(v[i][colEstadoP]) || 'programado').toLowerCase() : 'programado';
+        if (estP !== 'aplazado') idsArchivar.push(texto(v[i][idxId]));
+        h.getRange(i + 1, colEstado + 1).setValue('archivado');
+      }
+    }
+
+    if (idsArchivar.length > 0) {
+      cerrarPendientesPartidos_(idsArchivar);
+    }
+
+    const mapeo = {
+      'ID': max + 1,
+      'Fecha': datos.fecha,
+      'HoraPartido': datos.hora,
+      'HoraLlegada': datos.llegada,
+      'Campo': datos.campo,
+      'Mapa': datos.mapa,
+      'Camiseta': datos.camiseta,
+      'Notas': datos.notas,
+      'Cierre': datos.cierre,
+      'Estado': 'activo',
+      'Jornada': datos.jornada !== undefined ? datos.jornada : '',
+      'Rival': datos.rival !== undefined ? datos.rival : '',
+      'Ubicacion': datos.ubicacion !== undefined ? datos.ubicacion : '',
+      'EstadoPartido': datos.estadoPartido || 'programado',
+      'MotivoAplazado': datos.motivoAplazado !== undefined ? datos.motivoAplazado : ''
+    };
+
+    const nuevaFila = cab.map(function(col) {
+      return mapeo.hasOwnProperty(col) ? mapeo[col] : '';
+    });
+
+    h.appendRow(nuevaFila);
+    SpreadsheetApp.flush();
+    return convocatoria();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Actualiza las convocatorias pasadas ya archivadas marcando como NO ('Sin respuesta') a quienes no respondieron. */
+function actualizarConvocatoriasCerradas(clave) {
+  comprobar(clave);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const ids = filas(HOJA_P)
+      .filter(function(p) {
+        const est = texto(p.Estado).toLowerCase();
+        const estP = (texto(p.EstadoPartido) || 'programado').toLowerCase();
+        return est === 'archivado' && estP !== 'aplazado';
+      })
+      .map(function(p) { return texto(p.ID); });
+
+    const res = cerrarPendientesPartidos_(ids);
+    SpreadsheetApp.flush();
+    return res;
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 /** Cambia el estado del partido (programado / aplazado) */
@@ -581,11 +752,26 @@ function eliminarPartido(clave, idPartido) {
 
 function historial(clave) {
   comprobar(clave);
+  const activos = filas(HOJA_J).filter(jugadorActivo_);
   const rs = filas(HOJA_R);
   return filas(HOJA_P).map(function (p) {
-    const r = rs.filter(function (x) { return texto(x.IDPartido) === texto(p.ID); });
+    const idP = texto(p.ID);
+    const r = rs.filter(function (x) { return texto(x.IDPartido) === idP; });
+    const cerrado = esPartidoCerrado_(p);
+    const si = r.filter(function (x) { return texto(x.Estado) === 'SI'; }).length;
+    let no = r.filter(function (x) { return texto(x.Estado) === 'NO'; }).length;
+    if (cerrado) {
+      const mapR = {};
+      r.forEach(function (x) { mapR[texto(x.IDJugador)] = x; });
+      activos.forEach(function (j) {
+        const resp = mapR[texto(j.ID)];
+        if (resp && texto(resp.Desconvocado).toLowerCase() === 'si') return;
+        const est = resp ? texto(resp.Estado) : '';
+        if (est !== 'SI' && est !== 'NO') no++;
+      });
+    }
     return {
-      id: texto(p.ID),
+      id: idP,
       fecha: texto(p.Fecha),
       fechaLarga: fechaLarga(texto(p.Fecha)),
       campo: texto(p.Campo),
@@ -595,8 +781,9 @@ function historial(clave) {
       ubicacion: (texto(p.Ubicacion) || '').toUpperCase(),
       estadoPartido: (texto(p.EstadoPartido) || 'programado').toLowerCase(),
       motivoAplazado: texto(p.MotivoAplazado),
-      si: r.filter(function (x) { return texto(x.Estado) === 'SI'; }).length,
-      no: r.filter(function (x) { return texto(x.Estado) === 'NO'; }).length
+      cerrada: cerrado,
+      si: si,
+      no: no
     };
   }).reverse();
 }
@@ -642,6 +829,7 @@ function estadisticas(clave) {
 
   partidosContabilizados.forEach(function(p) {
     const idPartido = texto(p.ID);
+    const partidoCerrado = esPartidoCerrado_(p);
 
     jugadores.forEach(function(j) {
       const idJugador = texto(j.ID);
@@ -655,18 +843,18 @@ function estadisticas(clave) {
       });
 
       // Si el mister lo desconvocó para ese partido, no cuenta en su estadística de presencia
-      if (respuesta && texto(respuesta.Desconvocado) === 'si') {
+      if (respuesta && texto(respuesta.Desconvocado).toLowerCase() === 'si') {
         dato.desconvocado++;
         return;
       }
 
       dato.convocatorias++;
 
-      if (!respuesta) {
-        dato.pendiente++;
-      } else if (texto(respuesta.Estado) === 'SI') {
+      if (respuesta && texto(respuesta.Estado) === 'SI') {
         dato.si++;
-      } else if (texto(respuesta.Estado) === 'NO') {
+      } else if (respuesta && texto(respuesta.Estado) === 'NO') {
+        dato.no++;
+      } else if (partidoCerrado) {
         dato.no++;
       } else {
         dato.pendiente++;
@@ -700,6 +888,7 @@ function respuestasPartidoHistorial(clave, idPartido) {
   const rs = filas(HOJA_R).filter(function(r) { return texto(r.IDPartido) === texto(idPartido); });
   const mapR = {};
   rs.forEach(function(r) { mapR[texto(r.IDJugador)] = r; });
+  const partidoCerrado = esPartidoCerrado_(p);
 
   return {
     partido: {
@@ -709,16 +898,26 @@ function respuestasPartidoHistorial(clave, idPartido) {
       fechaLarga: fechaLarga(texto(p.Fecha)),
       campo: texto(p.Campo),
       estado: texto(p.Estado),
-      estadoPartido: (texto(p.EstadoPartido) || 'programado').toLowerCase()
+      estadoPartido: (texto(p.EstadoPartido) || 'programado').toLowerCase(),
+      cerrada: partidoCerrado
     },
     jugadores: jugadores.map(function(j) {
       const r = mapR[texto(j.ID)] || {};
+      const desc = texto(r.Desconvocado).toLowerCase() === 'si';
+      const activo = jugadorActivo_(j);
+      let est = texto(r.Estado) || 'PENDIENTE';
+      let nota = texto(r.Nota);
+      if (partidoCerrado && activo && !desc && est === 'PENDIENTE') {
+        est = 'NO';
+        if (!nota) nota = 'Sin respuesta';
+      }
       return {
         id: texto(j.ID),
         nombre: texto(j.Nombre),
         dorsal: texto(j.Dorsal),
-        estado: texto(r.Estado) || 'PENDIENTE',
-        nota: texto(r.Nota)
+        estado: est,
+        nota: nota,
+        desconvocado: desc
       };
     }).sort(function(a, b) { return a.nombre.localeCompare(b.nombre, 'es'); })
   };
@@ -727,29 +926,64 @@ function respuestasPartidoHistorial(clave, idPartido) {
 /** Permite al admin corregir la presencia (SI, NO, PENDIENTE) de un partido pasado */
 function cambiarPresenciaHistorial(clave, idPartido, idJugador, nuevoEstado) {
   comprobar(clave);
-  const h = hoja(HOJA_R);
-  const v = h.getDataRange().getValues();
   const idP = texto(idPartido);
   const idJ = texto(idJugador);
+  const p = filas(HOJA_P).find(function(x) { return texto(x.ID) === idP; });
+  if (!p) throw new Error('Partido no encontrado.');
+  const partidoCerrado = esPartidoCerrado_(p);
+
+  const h = hoja(HOJA_R);
+  asegurarColumnasRespuestas(h);
+  const v = h.getDataRange().getValues();
+  const cab = v[0].map(function(c) { return String(c).trim(); });
+  const colIdP = cab.indexOf('IDPartido');
+  const colIdJ = cab.indexOf('IDJugador');
+  const colEst = cab.indexOf('Estado');
+  const colNota = cab.indexOf('Nota');
+  const colMod = cab.indexOf('Modificado');
+  const colDesc = cab.indexOf('Desconvocado');
+  const idxIdP = colIdP !== -1 ? colIdP : 0;
+  const idxIdJ = colIdJ !== -1 ? colIdJ : 1;
+  const t = ahora();
+
+  let filaIdx = -1;
+  let esDesc = false;
+  for (var i = 1; i < v.length; i++) {
+    if (texto(v[i][idxIdP]) === idP && texto(v[i][idxIdJ]) === idJ) {
+      filaIdx = i + 1;
+      esDesc = colDesc !== -1 && texto(v[i][colDesc]).toLowerCase() === 'si';
+      break;
+    }
+  }
 
   if (nuevoEstado === 'PENDIENTE') {
-    for (var i = v.length - 1; i >= 1; i--) {
-      if (texto(v[i][0]) === idP && texto(v[i][1]) === idJ) {
-        h.deleteRow(i + 1);
-        break;
+    if (filaIdx !== -1) {
+      if (esDesc) {
+        if (colEst !== -1) h.getRange(filaIdx, colEst + 1).setValue('');
+        if (colNota !== -1) h.getRange(filaIdx, colNota + 1).setValue('');
+        if (colMod !== -1) h.getRange(filaIdx, colMod + 1).setValue(t);
+      } else if (partidoCerrado) {
+        if (colEst !== -1) h.getRange(filaIdx, colEst + 1).setValue('NO');
+        if (colNota !== -1) h.getRange(filaIdx, colNota + 1).setValue('Sin respuesta');
+        if (colMod !== -1) h.getRange(filaIdx, colMod + 1).setValue(t);
+      } else {
+        h.deleteRow(filaIdx);
       }
     }
   } else {
-    var encontrado = false;
-    for (var i = 1; i < v.length; i++) {
-      if (texto(v[i][0]) === idP && texto(v[i][1]) === idJ) {
-        h.getRange(i + 1, 3, 1, 3).setValues([[nuevoEstado, '', ahora()]]);
-        encontrado = true;
-        break;
-      }
-    }
-    if (!encontrado) {
-      h.appendRow([idP, idJ, nuevoEstado, '', ahora(), ahora()]);
+    if (filaIdx !== -1) {
+      if (colEst !== -1) h.getRange(filaIdx, colEst + 1).setValue(nuevoEstado);
+      if (colNota !== -1) h.getRange(filaIdx, colNota + 1).setValue('');
+      if (colMod !== -1) h.getRange(filaIdx, colMod + 1).setValue(t);
+    } else {
+      const nuevaFila = cab.map(function(col) {
+        if (col === 'IDPartido') return isNaN(Number(idP)) ? idP : Number(idP);
+        if (col === 'IDJugador') return isNaN(Number(idJ)) ? idJ : Number(idJ);
+        if (col === 'Estado') return nuevoEstado;
+        if (col === 'Creado' || col === 'Modificado') return t;
+        return '';
+      });
+      h.appendRow(nuevaFila);
     }
   }
 
