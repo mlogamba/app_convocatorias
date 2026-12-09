@@ -84,6 +84,44 @@ function doGet(e) {
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
+/* ------------------------------------------------- API para GitHub Pages */
+
+function apiFunciones_() {
+  return {
+    convocatoria: convocatoria,
+    guardarRespuesta: guardarRespuesta,
+    cambiarEstadoAdmin: cambiarEstadoAdmin,
+    marcarDesconvocado: marcarDesconvocado,
+    guardarPartido: guardarPartido,
+    nuevoPartido: nuevoPartido,
+    cambiarEstadoPartido: cambiarEstadoPartido,
+    eliminarPartido: eliminarPartido,
+    historial: historial,
+    estadisticas: estadisticas,
+    respuestasPartidoHistorial: respuestasPartidoHistorial,
+    cambiarPresenciaHistorial: cambiarPresenciaHistorial,
+    guardarJugador: guardarJugador,
+    nuevoJugador: nuevoJugador,
+    eliminarJugador: eliminarJugador,
+    contarVisita: contarVisita
+  };
+}
+
+function doPost(e) {
+  var salida;
+  try {
+    var r = JSON.parse(e.postData.contents);
+    var f = apiFunciones_()[r.fn];
+    if (!f) throw new Error('Funcion no valida');
+    var data = f.apply(null, r.args || []);
+    salida = { data: data === undefined ? null : data };
+  } catch (err) {
+    salida = { error: err.message };
+  }
+  return ContentService.createTextOutput(JSON.stringify(salida))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
 /* ----------------------------------------------------------------- utiles */
 
 function contarVisita(pagina) {
@@ -485,6 +523,62 @@ function cambiarEstadoPartido(clave, idPartido, nuevoEstado, motivo) {
   throw new Error('Partido no encontrado.');
 }
 
+/** Elimina una convocatoria pasada (no activa) y todas sus respuestas asociadas. */
+function eliminarPartido(clave, idPartido) {
+  comprobar(clave);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const id = texto(idPartido);
+    if (!id) throw new Error('Falta el ID del partido.');
+
+    const hP = hoja(HOJA_P);
+    const vP = hP.getDataRange().getValues();
+    if (!vP || vP.length < 2) throw new Error('Partido no encontrado.');
+
+    const cabP = vP[0].map(function(c) { return String(c).trim(); });
+    const colIdP = cabP.indexOf('ID');
+    const colEstadoP = cabP.indexOf('Estado');
+    const idxIdP = colIdP !== -1 ? colIdP : 0;
+
+    let filaPartido = -1;
+    let estadoActual = '';
+    for (let i = 1; i < vP.length; i++) {
+      if (texto(vP[i][idxIdP]) === id) {
+        filaPartido = i + 1;
+        estadoActual = colEstadoP !== -1 ? texto(vP[i][colEstadoP]).toLowerCase() : '';
+        break;
+      }
+    }
+
+    if (filaPartido === -1) throw new Error('Partido no encontrado.');
+    if (estadoActual === 'activo') {
+      throw new Error('No se puede eliminar la convocatoria activa. Solo se pueden eliminar convocatorias pasadas.');
+    }
+
+    const hR = hoja(HOJA_R);
+    if (hR) {
+      const vR = hR.getDataRange().getValues();
+      if (vR && vR.length > 1) {
+        const cabR = vR[0].map(function(c) { return String(c).trim(); });
+        const colIdPR = cabR.indexOf('IDPartido');
+        const idxIdPR = colIdPR !== -1 ? colIdPR : 0;
+        for (let j = vR.length - 1; j >= 1; j--) {
+          if (texto(vR[j][idxIdPR]) === id) {
+            hR.deleteRow(j + 1);
+          }
+        }
+      }
+    }
+
+    hP.deleteRow(filaPartido);
+    SpreadsheetApp.flush();
+    return convocatoria();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function historial(clave) {
   comprobar(clave);
   const rs = filas(HOJA_R);
@@ -749,6 +843,7 @@ function eliminarJugador(clave, idJugador) {
 }
 
 /* ---------------------------------------------------------- instalación */
+/* ATENCIÓN: NO ejecutar instalar() — borra todas las hojas y los datos. */
 
 function instalar() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -808,38 +903,4 @@ function instalar() {
   crear(HOJA_R, ['IDPartido', 'IDJugador', 'Estado', 'Nota', 'Creado', 'Modificado'], datosR);
 
   SpreadsheetApp.getUi().alert('Listo. Ahora publica la aplicación web (Implementar > Nueva implementación).');
-}
-function apiFunzioni_() {
-  return {
-    convocatoria: convocatoria,
-    guardarRespuesta: guardarRespuesta,
-    cambiarEstadoAdmin: cambiarEstadoAdmin,
-    marcarDesconvocado: marcarDesconvocado,
-    guardarPartido: guardarPartido,
-    nuevoPartido: nuevoPartido,
-    cambiarEstadoPartido: cambiarEstadoPartido,
-    historial: historial,
-    estadisticas: estadisticas,
-    respuestasPartidoHistorial: respuestasPartidoHistorial,
-    cambiarPresenciaHistorial: cambiarPresenciaHistorial,
-    guardarJugador: guardarJugador,
-    nuevoJugador: nuevoJugador,
-    eliminarJugador: eliminarJugador,
-    contarVisita: contarVisita
-  };
-}
-
-function doPost(e) {
-  var salida;
-  try {
-    var r = JSON.parse(e.postData.contents);
-    var f = apiFunzioni_()[r.fn];
-    if (!f) throw new Error('Funcion no valida');
-    var data = f.apply(null, r.args || []);
-    salida = { data: data === undefined ? null : data };
-  } catch (err) {
-    salida = { error: err.message };
-  }
-  return ContentService.createTextOutput(JSON.stringify(salida))
-    .setMimeType(ContentService.MimeType.JSON);
 }
