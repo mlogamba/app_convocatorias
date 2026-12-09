@@ -136,6 +136,26 @@
     text-align:center;border-top:1px solid var(--linea)}
   .pie-app p{margin:0;font:500 11.5px/1.5 Outfit;color:var(--gris);letter-spacing:.01em}
   .pie-app strong{color:var(--tinta);font-weight:700}
+
+  /* ===== MODAL DOBLE CHECK ELIMINAR CONVOCATORIA ===== */
+  .modal-fondo{position:fixed;inset:0;background:rgba(6,20,13,.65);display:none;
+    align-items:center;justify-content:center;padding:16px;z-index:50;backdrop-filter:blur(2px)}
+  .modal-fondo.on{display:flex}
+  .modal-caja{background:#fff;border-radius:20px;max-width:440px;width:100%;padding:20px;
+    box-shadow:0 18px 48px rgba(0,0,0,.28);border:1px solid var(--linea)}
+  .modal-caja h3{margin:0 0 8px;font:800 18px/1.25 Outfit;color:var(--no)}
+  .modal-resumen{background:var(--crema);border:1px solid var(--linea);border-radius:12px;
+    padding:11px 13px;margin:10px 0 12px;font-size:14px;line-height:1.45}
+  .modal-alerta{background:var(--no-bg);border:1px solid #F5C2C7;color:#842029;
+    border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.4;margin-bottom:12px}
+  .modal-check{display:flex;align-items:flex-start;gap:9px;font:500 13.5px/1.35 Outfit;
+    color:var(--tinta);text-transform:none;letter-spacing:0;margin:12px 0;cursor:pointer}
+  .modal-check input{width:auto;margin-top:3px;flex-shrink:0}
+  .modal-acciones{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}
+  .modal-acciones button{margin:0}
+  .btn-peligro-solido{background:var(--no);color:#fff;border-color:var(--no);font-weight:700}
+  .btn-peligro-solido:disabled{opacity:.48;cursor:not-allowed}
+  .modal-err{color:var(--no);font:600 13px Outfit;margin-top:8px;min-height:18px}
 </style>
 <script src="api.js"></script>
 </head>
@@ -173,11 +193,36 @@
   <p>Created by and property of <strong>Marcello Gambardella</strong> · © <span id="anioPie"></span> · All rights reserved.</p>
 </footer>
 
+<div class="modal-fondo" id="modalEliminar" role="dialog" aria-modal="true" onclick="if(event.target===this)cerrarModalEliminar()">
+  <div class="modal-caja">
+    <h3 id="delTitulo"></h3>
+    <div class="modal-resumen" id="delResumen"></div>
+    <div id="delPaso1">
+      <div class="modal-alerta">Esta acción borrará la convocatoria pasada y todas sus respuestas registradas, recalculando las estadísticas de participación.</div>
+      <div class="modal-acciones">
+        <button type="button" onclick="cerrarModalEliminar()">Cancelar</button>
+        <button type="button" class="btn-peligro" onclick="irPaso2Eliminar()">Continuar (1/2) →</button>
+      </div>
+    </div>
+    <div id="delPaso2" style="display:none">
+      <div class="modal-alerta"><strong>Segunda verificación de seguridad:</strong> introduce de nuevo tu PIN de administrador y marca la casilla para confirmar el borrado definitivo.</div>
+      <label for="delPin">PIN de administrador</label>
+      <input type="password" id="delPin" placeholder="Introduce tu PIN" autocomplete="off" oninput="validarPaso2Eliminar()" onkeydown="if(event.key==='Enter')confirmarEliminarPartido()">
+      <label class="modal-check"><input type="checkbox" id="delCheck" onchange="validarPaso2Eliminar()"> Confirmo que quiero eliminar definitivamente esta convocatoria pasada (no se puede deshacer).</label>
+      <div class="modal-err" id="delErr"></div>
+      <div class="modal-acciones">
+        <button type="button" id="delBtnVolver" onclick="volverPaso1Eliminar()">← Volver</button>
+        <button type="button" class="btn-peligro-solido" id="delBtnConfirmar" disabled onclick="confirmarEliminarPartido()">Eliminar (2/2)</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="ok" id="ok"></div>
 
 <script>
 var URL_LOGO='logo.png';
-var CLAVE='', D=null;
+var CLAVE='', D=null, HISTORIAL=[], DEL_ID=null, DEL_EN_CURSO=false;
 
 function esc(s){return String(s||'').replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];})}
 
@@ -279,7 +324,8 @@ function pintar(d){
 
 function cargarHistorial(){
   google.script.run.withSuccessHandler(function(h){
-    document.getElementById('hist').innerHTML=h.map(function(x){
+    HISTORIAL = h || [];
+    document.getElementById('hist').innerHTML=HISTORIAL.map(function(x){
       var badgeUb = x.ubicacion ? (' · <span style="font-weight:600;' + (x.ubicacion === 'CASA' ? 'color:var(--si)' : 'color:#1967D2') + '">' + (x.ubicacion === 'CASA' ? 'Casa' : 'Fuera') + '</span>') : '';
       var badgeRiv = x.rival ? (' <b>vs ' + esc(x.rival) + '</b>') : '';
       var badgeJor = x.jornada ? ('<b>Jornada ' + esc(x.jornada) + '</b>') : '';
@@ -288,14 +334,115 @@ function cargarHistorial(){
       return '<div style="padding:10px 0;border-bottom:1px solid var(--linea);font-size:14.5px;">'
         + (badgeJor ? badgeJor + badgeRiv + badgeUb + badgeApl + '<br>' : '')
         + '<span class="nota">' + esc(x.fechaLarga) + ' · ' + esc(x.campo) + ' — ' + x.si + ' sí / ' + x.no + ' no' + badgeAct + '</span>'
-        + '<div style="margin-top:6px;">'
-        + '<button type="button" style="padding:4px 9px;font-size:12px;border-radius:8px;" onclick="verPresenciasHistorial(\'' + x.id + '\')">✏️ Ver / Corregir presencias</button>'
+        + '<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px;">'
+        + '<button type="button" style="padding:4px 9px;font-size:12px;border-radius:8px;" onclick="verPresenciasHistorial(\'' + esc(x.id) + '\')">✏️ Ver / Corregir presencias</button>'
+        + (x.estado !== 'activo' ? '<button type="button" class="btn-peligro" style="padding:4px 9px;font-size:12px;border-radius:8px;" onclick="pedirEliminarPartido(\'' + esc(x.id) + '\')">🗑️ Eliminar convocatoria</button>' : '')
         + '</div>'
-        + '<div id="presencias_hist_' + x.id + '" style="display:none;margin-top:8px;background:var(--crema);padding:10px;border-radius:12px;"></div>'
+        + '<div id="presencias_hist_' + esc(x.id) + '" style="display:none;margin-top:8px;background:var(--crema);padding:10px;border-radius:12px;"></div>'
         + '</div>';
     }).join('') || '<p class="nota">No hay partidos registrados todavía.</p>';
   }).historial(CLAVE);
 }
+
+function pedirEliminarPartido(idPartido){
+  var x = HISTORIAL.find(function(item){ return String(item.id) === String(idPartido); });
+  if(!x || x.estado === 'activo'){
+    aviso('Solo se pueden eliminar convocatorias pasadas.');
+    return;
+  }
+  DEL_ID = x.id;
+  DEL_EN_CURSO = false;
+  document.getElementById('delTitulo').textContent = '⚠️ Eliminar convocatoria pasada (Check 1 de 2)';
+  var tit = (x.jornada ? 'Jornada ' + esc(x.jornada) : 'Convocatoria')
+    + (x.rival ? ' · vs ' + esc(x.rival) : '')
+    + (x.ubicacion ? ' (' + (x.ubicacion === 'CASA' ? 'Casa' : 'Fuera') + ')' : '');
+  document.getElementById('delResumen').innerHTML =
+    '<strong>' + tit + '</strong><br>'
+    + '<span class="nota" style="margin-top:3px;">' + esc(x.fechaLarga) + (x.campo ? ' · ' + esc(x.campo) : '') + '</span>'
+    + '<span class="nota" style="margin-top:3px;">Respuestas: ' + x.si + ' sí / ' + x.no + ' no</span>';
+  document.getElementById('delPaso1').style.display = 'block';
+  document.getElementById('delPaso2').style.display = 'none';
+  document.getElementById('delPin').value = '';
+  document.getElementById('delCheck').checked = false;
+  document.getElementById('delErr').textContent = '';
+  document.getElementById('delBtnConfirmar').disabled = true;
+  document.getElementById('delBtnConfirmar').textContent = 'Eliminar (2/2)';
+  document.getElementById('delBtnVolver').disabled = false;
+  document.getElementById('modalEliminar').classList.add('on');
+}
+
+function irPaso2Eliminar(){
+  document.getElementById('delTitulo').textContent = '🔒 Confirmación final (Check 2 de 2)';
+  document.getElementById('delPaso1').style.display = 'none';
+  document.getElementById('delPaso2').style.display = 'block';
+  document.getElementById('delErr').textContent = '';
+  validarPaso2Eliminar();
+  setTimeout(function(){ var el = document.getElementById('delPin'); if(el) el.focus(); }, 50);
+}
+
+function volverPaso1Eliminar(){
+  if(DEL_EN_CURSO) return;
+  document.getElementById('delTitulo').textContent = '⚠️ Eliminar convocatoria pasada (Check 1 de 2)';
+  document.getElementById('delPaso2').style.display = 'none';
+  document.getElementById('delPaso1').style.display = 'block';
+  document.getElementById('delErr').textContent = '';
+}
+
+function cerrarModalEliminar(){
+  if(DEL_EN_CURSO) return;
+  DEL_ID = null;
+  document.getElementById('modalEliminar').classList.remove('on');
+}
+
+function validarPaso2Eliminar(){
+  var pin = (document.getElementById('delPin').value || '').trim();
+  var chk = document.getElementById('delCheck').checked;
+  document.getElementById('delBtnConfirmar').disabled = DEL_EN_CURSO || !pin || !chk;
+}
+
+function confirmarEliminarPartido(){
+  if(DEL_EN_CURSO || !DEL_ID) return;
+  var pin = (document.getElementById('delPin').value || '').trim();
+  var chk = document.getElementById('delCheck').checked;
+  var err = document.getElementById('delErr');
+  if(!pin){ err.textContent = 'Introduce tu PIN de administrador.'; return; }
+  if(!chk){ err.textContent = 'Marca la casilla de confirmación.'; return; }
+  err.textContent = '';
+  DEL_EN_CURSO = true;
+  var btn = document.getElementById('delBtnConfirmar');
+  btn.disabled = true;
+  btn.textContent = 'Eliminando…';
+  document.getElementById('delBtnVolver').disabled = true;
+  google.script.run
+    .withSuccessHandler(function(d){
+      DEL_EN_CURSO = false;
+      cerrarModalEliminar();
+      if(d){ D = d; }
+      if(D && !D.hay){
+        pintar(D);
+      } else {
+        cargarHistorial();
+        cargarEstadisticas();
+      }
+      aviso('Convocatoria eliminada y estadísticas actualizadas ✓');
+    })
+    .withFailureHandler(function(e){
+      DEL_EN_CURSO = false;
+      btn.textContent = 'Eliminar (2/2)';
+      document.getElementById('delBtnVolver').disabled = false;
+      validarPaso2Eliminar();
+      var msg = (e && e.message) ? e.message : 'No se pudo eliminar la convocatoria.';
+      err.textContent = msg;
+      aviso(msg);
+    })
+    .eliminarPartido(pin, DEL_ID);
+}
+
+document.addEventListener('keydown', function(e){
+  if(e.key === 'Escape' && document.getElementById('modalEliminar').classList.contains('on')){
+    cerrarModalEliminar();
+  }
+});
 
 function cargarEstadisticas(){
   google.script.run.withSuccessHandler(function(dato){
