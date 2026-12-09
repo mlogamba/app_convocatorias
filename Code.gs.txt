@@ -9,9 +9,9 @@ const HOJA_R = 'Respuestas';
 
 /** Cambia estos PIN antes de publicar. */
 const PIN_ADMIN = ['5113', '4321'];
-const URL_LOGO = 'https://drive.google.com/thumbnail?id=1e4q_Gu_lq1GaxHk5bsF4VfCqteqUDKsV&sz=w300';
-const URL_FONDO = 'https://drive.google.com/thumbnail?id=10STBS_hRABI8lOFf6-L3vN2ysmL1NVpk&sz=w1600';
-const URL_ICONO = 'https://drive.google.com/thumbnail?id=1e4q_Gu_lq1GaxHk5bsF4VfCqteqUDKsV&sz=w512#.png';
+const URL_LOGO = 'https://mlogamba.github.io/app_convocatorias/logo.png';
+const URL_FONDO = 'https://mlogamba.github.io/app_convocatorias/fondo.png';
+const URL_ICONO = 'https://mlogamba.github.io/app_convocatorias/icon-512.png';
 
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio',
