@@ -1,7 +1,7 @@
 // Sostituisce google.script.run: l'HTML resta identico, cambia solo il trasporto verso Apps Script.
 var API_URL = 'https://script.google.com/macros/s/AKfycbwltB1aHPcrYVwQqgqVv2fAfMo_L4qiCe_oLXUm3xtL8Cd3Otj0PW8rUVt6ncToWt0TzA/exec';
-var URL_LOGO = 'https://drive.google.com/thumbnail?id=1e4q_Gu_lq1GaxHk5bsF4VfCqteqUDKsV&sz=w300';
-var URL_FONDO = 'https://drive.google.com/thumbnail?id=10STBS_hRABI8lOFf6-L3vN2ysmL1NVpk&sz=w1600';
+var URL_LOGO = 'logo.png';
+var URL_FONDO = 'fondo.png';
 
 (function () {
   function crea(ok, ko) {
