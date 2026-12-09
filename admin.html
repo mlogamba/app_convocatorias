@@ -298,6 +298,7 @@ function pintar(d){
     +   '<div class="m-pe"><b>'+r.pendiente+'</b><span>pendientes</span></div>'
     +   '<div><b>'+r.total+'</b><span>plantilla</span></div>'
     + '</div>'
+    + (d.cerrada && p.estadoPartido!=='aplazado' ? '<div style="background:var(--pe-bg);color:var(--pe);border-radius:12px;padding:10px 13px;margin:10px 0 4px;font:500 13.5px Outfit;">🔒 Plazo cerrado: los jugadores sin respuesta figuran automáticamente como <b>NO (Sin respuesta)</b>.</div>' : '')
     + '<h2>'+esc(p.fechaLarga)+' · '+esc(p.hora)+' h</h2>'
     + '<table>'+filas+'</table>'
     + '<h2>Mensaje para el grupo</h2>'
@@ -493,6 +494,7 @@ function pintarPresenciasHistorial(idPartido, res){
   var filas = res.jugadores.map(function(j){
     return '<tr><td>' + esc(j.nombre) + (j.dorsal ? ' (' + esc(j.dorsal) + ')' : '')
       + (j.nota ? '<span class="nota">' + esc(j.nota) + '</span>' : '')
+      + (j.desconvocado ? '<span class="nota" style="color:var(--no);font-weight:700;">Desconvocado</span>' : '')
       + '</td><td class="acc">'
       + '<button class="' + (j.estado === 'SI' ? 'b-SI' : '') + '" onclick="cambiarPresenciaHist(\'' + idPartido + '\',\'' + j.id + '\',\'SI\')">Sí</button>'
       + '<button class="' + (j.estado === 'NO' ? 'b-NO' : '') + '" onclick="cambiarPresenciaHist(\'' + idPartido + '\',\'' + j.id + '\',\'NO\')">No</button>'
