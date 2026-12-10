@@ -99,6 +99,7 @@ function apiFunciones_() {
     actualizarConvocatoriasCerradas: actualizarConvocatoriasCerradas,
     historial: historial,
     estadisticas: estadisticas,
+    estadisticasPublicas: estadisticasPublicas,
     respuestasPartidoHistorial: respuestasPartidoHistorial,
     cambiarPresenciaHistorial: cambiarPresenciaHistorial,
     guardarJugador: guardarJugador,
@@ -796,11 +797,19 @@ function comprobar(clave) {
 
 function estadisticas(clave) {
   comprobar(clave);
+  return calcularEstadisticas_(false);
+}
 
+function estadisticasPublicas() {
+  return calcularEstadisticas_(true);
+}
+
+function calcularEstadisticas_(soloActivos) {
   const hR = hoja(HOJA_R);
   if (hR) asegurarColumnasRespuestas(hR);
 
-  const jugadores = filas(HOJA_J);
+  const todosJugadores = filas(HOJA_J);
+  const jugadores = soloActivos ? todosJugadores.filter(jugadorActivo_) : todosJugadores;
   const partidos = filas(HOJA_P);
   const respuestas = filas(HOJA_R);
 
@@ -871,7 +880,8 @@ function estadisticas(clave) {
       })
       .sort(function(a, b) {
         if (b.porcentaje !== a.porcentaje) return b.porcentaje - a.porcentaje;
-        return b.si - a.si;
+        if (b.si !== a.si) return b.si - a.si;
+        return a.nombre.localeCompare(b.nombre, 'es');
       })
   };
 }
