@@ -111,6 +111,35 @@ input[type=text]:focus{outline:none;border-color:var(--v500)}
 .pie-app{max-width:560px;margin:28px auto 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));text-align:center;border-top:1px solid var(--linea)}
 .pie-app p{margin:0;font:500 11.5px/1.5 Outfit;color:var(--gris)}
 .pie-app strong{color:var(--tinta);font-weight:700}
+
+/* ===== LAYOUT 2 COLONNE (DESKTOP: STATS A SINISTRA, CONVOCATORIA A DESTRA) ===== */
+.layout-principal{max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:22px}
+#app{order:1}
+#panelStats{order:2;padding:0 16px}
+@media(min-width:960px){
+  .layout-principal{max-width:1016px;padding:0 16px;display:grid;grid-template-columns:390px minmax(0,560px);gap:28px;align-items:start;justify-content:center}
+  #panelStats{order:1;grid-column:1;grid-row:1;padding:0;position:sticky;top:18px}
+  #app{order:2;grid-column:2;grid-row:1}
+  #app .env{max-width:none;padding:0}
+  .pie-app{max-width:1016px}
+}
+
+/* ===== TARJETA ESTADISTICAS PUBLICAS ===== */
+.stats-card{background:#fff;border:1px solid var(--linea);border-radius:22px;padding:18px 16px 16px;box-shadow:0 8px 24px rgba(8,42,27,.08);animation:subir .45s cubic-bezier(.2,.8,.2,1) both}
+.stats-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:12px}
+.stats-head h2{margin:0;font:800 14.5px/1.2 Outfit;color:var(--tinta);letter-spacing:.02em;text-transform:none}
+.stats-sub{margin:3px 0 0;font:500 12px/1.35 Outfit;color:var(--gris)}
+.stats-pill{background:var(--si-bg);color:var(--si);font:700 11px/1 Outfit;padding:6px 10px;border-radius:99px;white-space:nowrap}
+.stats-lista{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.stat-row{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:13px;border:1px solid rgba(14,27,20,.06);transition:transform .12s}
+.stat-pos{flex:0 0 26px;height:26px;border-radius:9px;display:grid;place-items:center;font:800 12px/1 Outfit}
+.stat-info{flex:1;min-width:0}
+.stat-nom{font:700 13.5px/1.2 Outfit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stat-det{font:500 11.5px/1.3 Outfit;color:var(--gris);margin-top:2px}
+.stat-pct-wrap{flex:0 0 54px;text-align:right}
+.stat-pct{font:800 13.5px/1.1 Outfit}
+.stat-bar{height:4px;border-radius:99px;background:rgba(14,27,20,.08);overflow:hidden;margin-top:4px}
+.stat-bar i{display:block;height:100%;border-radius:99px}
 </style>
 </head>
 <body>
@@ -127,7 +156,10 @@ input[type=text]:focus{outline:none;border-color:var(--v500)}
     <h1>Convocatorias C.F. Sporting de Picanya</h1>
   </div>
 </div>
-<div id="app"><div class="env"><p class="vacio">Cargando la convocatoria…</p></div></div>
+<div class="layout-principal">
+  <aside id="panelStats" aria-label="Estadísticas de presencia"></aside>
+  <div id="app"><div class="env"><p class="vacio">Cargando la convocatoria…</p></div></div>
+</div>
 <footer class="pie-app">
   <p>Created by and property of <strong>Marcello Gambardella</strong> · © <span id="anioPie"></span> · All rights reserved.</p>
 </footer>
@@ -291,6 +323,78 @@ function aviso(m){
 google.script.run.withSuccessHandler(pintar)
   .withFailureHandler(function(e){document.getElementById('app').innerHTML='<div class="env"><p class="vacio">'+esc(e.message||'Error al cargar')+'</p></div>';})
   .convocatoria();
+
+function colorRanking(idx, total){
+  var pos = total > 1 ? idx / (total - 1) : 0;
+  function lerp(a, b, t){ return Math.round(a + (b - a) * t); }
+  var r, g, b, alpha;
+  if (pos <= 0.5) {
+    var t = 1 - (pos / 0.5); // 1 en el #1 -> 0 en el medio
+    r = lerp(38, 8, t);
+    g = lerp(52, 108, t);
+    b = lerp(45, 52, t);
+    alpha = (0.02 + 0.14 * t).toFixed(3);
+    return {
+      text: 'rgb(' + r + ',' + g + ',' + b + ')',
+      bg: 'rgba(22,145,90,' + alpha + ')',
+      bar: 'rgb(' + r + ',' + g + ',' + b + ')',
+      badgeBg: 'rgba(22,145,90,' + (0.08 + 0.18 * t).toFixed(3) + ')'
+    };
+  }
+  var t2 = (pos - 0.5) / 0.5; // 0 en el medio -> 1 en el último
+  r = lerp(38, 185, t2);
+  g = lerp(52, 28, t2);
+  b = lerp(45, 28, t2);
+  alpha = (0.02 + 0.14 * t2).toFixed(3);
+  return {
+    text: 'rgb(' + r + ',' + g + ',' + b + ')',
+    bg: 'rgba(192,57,43,' + alpha + ')',
+    bar: 'rgb(' + r + ',' + g + ',' + b + ')',
+    badgeBg: 'rgba(192,57,43,' + (0.08 + 0.18 * t2).toFixed(3) + ')'
+  };
+}
+
+function pintarStats(dato){
+  var box = document.getElementById('panelStats');
+  if (!box) return;
+  if (!dato || !dato.partidos || !dato.jugadores || !dato.jugadores.length) {
+    box.innerHTML = '';
+    return;
+  }
+  var n = dato.jugadores.length;
+  var items = dato.jugadores.map(function(j, idx){
+    var col = colorRanking(idx, n);
+    var det = j.si + '/' + j.convocatorias + ' sí · ' + j.no + ' no'
+      + (j.sinRespuesta ? ' (' + j.sinRespuesta + ' sin resp.)' : '')
+      + (j.desconvocado ? ' · ' + j.desconvocado + ' desc.' : '');
+    return '<li class="stat-row" style="background:' + col.bg + '">'
+      + '<span class="stat-pos" style="background:' + col.badgeBg + ';color:' + col.text + '">' + (idx + 1) + '</span>'
+      + '<div class="stat-info">'
+      +   '<div class="stat-nom" style="color:' + col.text + '">' + esc(j.nombre) + (j.dorsal ? ' (' + esc(j.dorsal) + ')' : '') + '</div>'
+      +   '<div class="stat-det">' + esc(det) + '</div>'
+      + '</div>'
+      + '<div class="stat-pct-wrap">'
+      +   '<div class="stat-pct" style="color:' + col.text + '">' + j.porcentaje + '%</div>'
+      +   '<div class="stat-bar"><i style="width:' + j.porcentaje + '%;background:' + col.bar + '"></i></div>'
+      + '</div>'
+      + '</li>';
+  }).join('');
+  box.innerHTML = '<div class="stats-card">'
+    + '<div class="stats-head">'
+    +   '<div><h2>📊 Ranking de presencia</h2><p class="stats-sub">«Sin resp.» cuenta como No en el %</p></div>'
+    +   '<span class="stats-pill">' + dato.partidos + ' partidos</span>'
+    + '</div>'
+    + '<ul class="stats-lista">' + items + '</ul>'
+    + '</div>';
+}
+
+function cargarStatsPublicas(){
+  google.script.run
+    .withSuccessHandler(pintarStats)
+    .withFailureHandler(function(){})
+    .estadisticasPublicas();
+}
+cargarStatsPublicas();
 
 document.getElementById('anioPie').textContent=new Date().getFullYear();
 
