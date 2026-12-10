@@ -804,12 +804,8 @@ function estadisticas(clave) {
   const partidos = filas(HOJA_P);
   const respuestas = filas(HOJA_R);
 
-  // Las partidas aplazadas NO se contabilizan en las estadísticas de presencia
-  const partidosContabilizados = partidos.filter(function(p) {
-    const estado = texto(p.Estado);
-    const estadoPartido = (texto(p.EstadoPartido) || 'programado').toLowerCase();
-    return (estado === 'archivado' || estado === 'activo') && estadoPartido !== 'aplazado';
-  });
+  // Solo se contabilizan convocatorias cerradas (archivadas o con plazo vencido) y no aplazadas
+  const partidosContabilizados = partidos.filter(esPartidoCerrado_);
 
   const porJugador = {};
 
@@ -821,6 +817,7 @@ function estadisticas(clave) {
       convocatorias: 0,
       si: 0,
       no: 0,
+      sinRespuesta: 0,
       pendiente: 0,
       desconvocado: 0,
       porcentaje: 0
@@ -829,7 +826,6 @@ function estadisticas(clave) {
 
   partidosContabilizados.forEach(function(p) {
     const idPartido = texto(p.ID);
-    const partidoCerrado = esPartidoCerrado_(p);
 
     jugadores.forEach(function(j) {
       const idJugador = texto(j.ID);
@@ -852,12 +848,13 @@ function estadisticas(clave) {
 
       if (respuesta && texto(respuesta.Estado) === 'SI') {
         dato.si++;
-      } else if (respuesta && texto(respuesta.Estado) === 'NO') {
-        dato.no++;
-      } else if (partidoCerrado) {
-        dato.no++;
       } else {
-        dato.pendiente++;
+        dato.no++;
+        const fueSinRespuesta = !respuesta || texto(respuesta.Estado) !== 'NO' || texto(respuesta.Nota) === 'Sin respuesta';
+        if (fueSinRespuesta) {
+          dato.sinRespuesta++;
+          dato.pendiente++;
+        }
       }
     });
   });
