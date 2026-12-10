@@ -452,19 +452,20 @@ function cargarEstadisticas(){
       return;
     }
     var filas2=dato.jugadores.map(function(j){
+      var sinResp = (j.sinRespuesta !== undefined) ? j.sinRespuesta : j.pendiente;
       return '<tr>'
         +'<td>'+esc(j.nombre)+(j.dorsal?' ('+esc(j.dorsal)+')':'')+'</td>'
         +'<td>'+j.si+'/'+j.convocatorias+'</td>'
         +'<td>'+j.no+'</td>'
-        +'<td>'+j.pendiente+'</td>'
+        +'<td>'+sinResp+'</td>'
         +'<td><b>'+j.porcentaje+'%</b> <span style="color:var(--no);font-weight:700;font-size:12.5px;">('+j.no+')</span>'
         +(j.desconvocado?' <span style="color:var(--no);font-weight:700;font-size:11px;background:var(--no-bg);padding:2px 6px;border-radius:8px;margin-left:3px;white-space:nowrap;">Desc. '+j.desconvocado+'</span>':'')
         +'</td>'
         +'</tr>';
     }).join('');
     document.getElementById('stats').innerHTML=
-      '<p class="nota">Partidos contabilizados: '+dato.partidos+'</p>'
-      +'<table><tr><td><b>Jugador</b></td><td><b>Sí</b></td><td><b>No</b></td><td><b>Sin resp.</b></td><td><b>% disp.</b></td></tr>'
+      '<p class="nota">Partidos cerrados contabilizados: '+dato.partidos+' · «Sin resp.» es solo informativo (ya cuenta como No en el %).</p>'
+      +'<table><tr><td><b>Jugador</b></td><td><b>Sí</b></td><td><b>No</b></td><td><b>Sin resp. (info)</b></td><td><b>% disp.</b></td></tr>'
       +filas2+'</table>';
   }).estadisticas(CLAVE);
 }
